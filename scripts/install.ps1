@@ -212,15 +212,19 @@ Start-Process -FilePath `$AgyExe -ArgumentList @("--remote-debugging-port=`$Port
 
   $VbsPath = Join-Path $OpsDir 'launch-zh.vbs'
   $VbsContent = "CreateObject(""WScript.Shell"").Run ""powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """"$LaunchPs1"""""", 0, False"
-  Set-Content -Path $VbsPath -Value $VbsContent -Encoding ASCII
+  [System.IO.File]::WriteAllText($VbsPath, $VbsContent, [System.Text.Encoding]::Unicode)
 
+  # 通过 ASCII 临时名绕过 WScript.Shell COM 在英文 Windows (CP1252) 下的中文文件名乱码 (???) 问题
   $Wsh = New-Object -ComObject WScript.Shell
-  $Shortcut = $Wsh.CreateShortcut((Join-Path $DesktopDir 'Antigravity 中文版.lnk'))
+  $TempLnk = Join-Path $DesktopDir 'Antigravity-CN.tmp.lnk'
+  $FinalLnk = Join-Path $DesktopDir 'Antigravity 中文版.lnk'
+  $Shortcut = $Wsh.CreateShortcut($TempLnk)
   $Shortcut.TargetPath = 'wscript.exe'
   $Shortcut.Arguments = "`"$VbsPath`""
   $Shortcut.IconLocation = "$AgyExe,0"
   $Shortcut.WorkingDirectory = $OpsDir
   $Shortcut.Save()
+  Move-Item -Force -Path $TempLnk -Destination $FinalLnk
 
   if (-not $SkipTasks) {
     Write-Host '==> 配置登录自启计划任务（无黑框后台守护）...'
