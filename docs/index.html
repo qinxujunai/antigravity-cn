@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Antigravity 中文版 — 零改盘，忠于原版</title>
+  <meta name="description" content="零改盘、保留 Google 官方签名、克制贴合原版的 Antigravity 中文启动器与跨平台自动化部署套件。" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- 顶部极简黑全局导航 (44px) -->
+  <header class="global-nav">
+    <div class="nav-inner">
+      <a class="nav-brand" href="#top" aria-label="Antigravity 中文版首页">
+        <svg class="brand-mark" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 2L4 20h3.6l1.7-4h5.4l1.7 4H20L12 2zm-1.4 10.8L12 9.1l1.4 3.7h-2.8z" fill="currentColor"/>
+        </svg>
+        <span>antigravity-cn</span>
+      </a>
+      <nav class="nav-links" aria-label="主导航">
+        <a href="#safety">零改盘</a>
+        <a href="#craft">克制设计</a>
+        <a href="#install">安装方式</a>
+        <a href="#verify">七道门禁</a>
+        <a href="https://github.com/qinxujunai/antigravity-cn" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <!-- 产品磨砂吸顶子导航 (52px) -->
+  <div class="sub-nav" id="sub-nav">
+    <div class="sub-nav-inner">
+      <span class="sub-nav-title">Antigravity 中文版</span>
+      <div class="sub-nav-actions">
+        <a class="sub-link" href="#install">macOS · Windows</a>
+        <a class="sub-link" href="https://github.com/qinxujunai/antigravity-cn/releases/latest" target="_blank" rel="noopener">发行包</a>
+        <a class="btn-pill btn-pill-sm" href="#install">立即获取</a>
+      </div>
+    </div>
+  </div>
+
+  <main id="top">
+    <!-- Hero：纯白全幅画廊 -->
+    <section class="tile tile-light hero">
+      <div class="container center">
+        <h1 class="hero-display">Antigravity 中文版</h1>
+        <p class="hero-lead">零改盘，保留官方签名。<br class="mobile-br" />把熟悉的界面，克制地带入中文。</p>
+        <div class="cta-row">
+          <button type="button" class="btn-pill btn-pill-lg" id="hero-copy-ai">复制 AI 安装指令</button>
+          <a class="btn-pill-outline btn-pill-lg" href="https://github.com/qinxujunai/antigravity-cn/releases/latest" target="_blank" rel="noopener">下载发行包</a>
+        </div>
+        <p class="hero-note">支持 macOS 与 Windows · MIT 开源 · 推荐直接交给你的 AI 一键完成</p>
+
+        <!-- 互动视角切换 -->
+        <div class="demo-switcher" role="tablist" aria-label="界面亮点预览">
+          <button type="button" class="demo-tab is-active" role="tab" aria-selected="true" data-focus="topbar">经典顶栏</button>
+          <button type="button" class="demo-tab" role="tab" aria-selected="false" data-focus="account">左下角切号</button>
+          <button type="button" class="demo-tab" role="tab" aria-selected="false" data-focus="clean">原版中文界面</button>
+        </div>
+
+        <!-- 1:1 脱敏高保真桌面端演示窗（仅此元素承载 Apple 标志性柔和投影） -->
+        <div class="app-frame" id="app-frame" data-focus="topbar" aria-label="Antigravity 中文版界面示意（脱敏演示数据）">
+          <div class="app-titlebar">
+            <div class="traffic-lights" aria-hidden="true">
+              <span class="dot dot-red"></span>
+              <span class="dot dot-yellow"></span>
+              <span class="dot dot-green"></span>
+            </div>
+            <div class="app-win-title">workspace / Antigravity 演示项目</div>
+            <div class="classic-strip" id="demo-topbar">
+              <span class="strip-item"><i class="ring ring-green"></i>95% <sup>5h</sup></span>
+              <span class="strip-item"><i class="ring ring-ink"></i>12%</span>
+              <span class="strip-item strip-muted">230 tok/s</span>
+              <span class="strip-item strip-muted">899.9M</span>
+              <span class="strip-cli">&gt;_ CLI</span>
+            </div>
+          </div>
+
+          <div class="app-body">
+            <aside class="app-sidebar">
+              <div class="side-btn side-new">+ 新建对话</div>
+              <div class="side-item">自动化</div>
+              <div class="side-item">插件</div>
+              <div class="side-item">上下文汇总</div>
+              <div class="side-section-label">项目</div>
+              <div class="side-item is-current">demo-workspace</div>
+              <div class="side-item side-sub">架构评审与重构</div>
+              <div class="side-item side-sub">接口性能优化</div>
+              <div class="side-item">design-system</div>
+
+              <div class="side-spacer"></div>
+
+              <!-- 左下角账号切号菜单（演示态） -->
+              <div class="account-popover" id="demo-popover" aria-hidden="true">
+                <div class="pop-head">快捷切号</div>
+                <div class="pop-acct is-selected">
+                  <span class="avatar avatar-blue">D</span>
+                  <div class="pop-acct-info">
+                    <div class="pop-name">Demo User <span class="plan-chip">Pro</span></div>
+                    <div class="pop-mail">demo@example.com · 5H 95%</div>
+                  </div>
+                  <span class="pop-check">✓</span>
+                </div>
+                <div class="pop-acct">
+                  <span class="avatar avatar-slate">W</span>
+                  <div class="pop-acct-info">
+                    <div class="pop-name">Work Account <span class="plan-chip">Pro</span></div>
+                    <div class="pop-mail">work@example.com · 5H 100%</div>
+                  </div>
+                </div>
+                <div class="pop-action">刷新当前账号</div>
+                <div class="pop-action">设置</div>
+              </div>
+
+              <div class="side-account" id="demo-account">
+                <span class="avatar avatar-blue">D</span>
+                <div class="acct-meta">
+                  <div class="acct-name">Demo User <span class="plan-chip">Pro</span></div>
+                  <div class="acct-mail">demo@example.com</div>
+                </div>
+              </div>
+            </aside>
+
+            <section class="app-chat">
+              <div class="msg-user">帮我检查这个仓库的启动逻辑，确保不要修改原版客户端签名。</div>
+              <div class="msg-assistant">
+                <p>已完成检查。启动器通过本地回环调试端口动态挂载中文词库与经典顶栏，官方客户端目录与数字签名保持 100% 原始状态。</p>
+                <div class="msg-summary">本轮汇总 · Gemini · 缓存 84% · 230 tok/s · 5H 95%</div>
+              </div>
+              <div class="app-composer">
+                <div class="composer-placeholder">输入任何问题，输入 @ 提及，/ 触发操作</div>
+                <div class="composer-bar">
+                  <span class="composer-model">Orchestrator</span>
+                  <span class="composer-mode">极速模式</span>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+        <p class="demo-caption" id="demo-caption">右上角仅占一行清爽指标：剩余额度、当前上下文、生成速度与 Token 总量，悬停查看完整池详情。</p>
+      </div>
+    </section>
+
+    <!-- 暗幅段：零改盘安全性 -->
+    <section class="tile tile-black" id="safety">
+      <div class="container center">
+        <h2 class="display-lg">不改动一行官方文件。</h2>
+        <p class="lead-dark">官方客户端每次自动升级，传统改包方案都会失效，甚至破坏系统签名。<br class="desktop-br" />我们选择更干净的路线。</p>
+
+        <div class="compare-grid">
+          <div class="compare-tile compare-muted">
+            <h3>传统改包方式</h3>
+            <ul>
+              <li>直接解包修改 <code>app.asar</code></li>
+              <li>破坏 Google 签名与完整性校验</li>
+              <li>macOS 容易触发“已损坏”弹窗</li>
+              <li>客户端一更新，汉化立刻被覆盖</li>
+            </ul>
+          </div>
+          <div class="compare-tile compare-bright">
+            <h3>antigravity-cn 免改盘方式</h3>
+            <ul>
+              <li>官方 <code>Antigravity.app</code> 零字节修改</li>
+              <li>100% 保留原始签名与自动升级能力</li>
+              <li>本地现场编译原生启动器，绕开拦截</li>
+              <li>通过回环 CDP 动态注入中文与看板</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 宣纸灰段：克制设计三大打磨 -->
+    <section class="tile tile-parchment" id="craft">
+      <div class="container">
+        <div class="center section-head">
+          <h2 class="display-lg">克制，才是最高级的设计。</h2>
+          <p class="lead-light">我们把真正影响日常体验的坑，一次性替你填平。</p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card">
+            <h3>A1 原版克制预设</h3>
+            <p>默认保留右上角经典顶栏与左下角一键切号菜单；自动关闭四视角横条、待确认胶囊、悬浮圆球和多余开关，不喧宾夺主。</p>
+          </article>
+          <article class="feature-card">
+            <h3>35 分钟过期阈值补丁</h3>
+            <p>自动修复上游 15/30 分钟刷新周期与 3 分钟过期阈值不匹配的缺陷，彻底告别正常额度下反复显示「过期」。</p>
+          </article>
+          <article class="feature-card">
+            <h3>三态智能启动器</h3>
+            <p>未启动则自动拉起中文模式；已在中文模式则仅聚焦不重启；正在英文原版运行则优雅切换，杜绝反复闪烁与卡死。</p>
+          </article>
+          <article class="feature-card">
+            <h3>防休眠自动同步词库</h3>
+            <p>采用每日固定时刻 + 客户端版本变化即时检测 + 20 小时节流，电脑睡眠唤醒自动补跑，附带双日志 1MB 自动轮转。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 纯白段：Apple Store 风格安装配置器 -->
+    <section class="tile tile-light" id="install">
+      <div class="container">
+        <div class="center section-head">
+          <h2 class="display-lg">两种方式，随你选择。</h2>
+          <p class="lead-light">推荐把链接直接发给你的 AI，它会按你的系统环境一次装好并通过全部自检。</p>
+        </div>
+
+        <div class="configurator">
+          <div class="config-controls">
+            <div class="config-group">
+              <span class="config-label">安装方式</span>
+              <div class="chip-row" role="tablist" aria-label="选择安装方式">
+                <button type="button" class="option-chip is-selected" data-method="ai" role="tab" aria-selected="true">方式一：交给 AI 安装（推荐）</button>
+                <button type="button" class="option-chip" data-method="cli" role="tab" aria-selected="false">方式二：命令行 / 下载包</button>
+              </div>
+            </div>
+            <div class="config-group" id="os-group" hidden>
+              <span class="config-label">操作系统</span>
+              <div class="chip-row" role="tablist" aria-label="选择操作系统">
+                <button type="button" class="option-chip is-selected" data-os="mac" role="tab" aria-selected="true">macOS</button>
+                <button type="button" class="option-chip" data-os="win" role="tab" aria-selected="false">Windows</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="config-panel">
+            <div class="panel-header">
+              <span class="panel-title" id="panel-title">复制下面这段指令，发给你的 Antigravity / Claude Code / Cursor / Codex</span>
+              <button type="button" class="btn-dark-sm" id="copy-command">复制</button>
+            </div>
+            <pre class="command-box"><code id="command-text"></code></pre>
+            <div class="panel-footer" id="panel-footer">
+              <span>AI 会读取仓库中的 <code>AGENTS.md</code>，自动识别 Node 路径、现场编译启动器并跑完 7 项自检。</span>
+              <a class="text-link" href="https://github.com/qinxujunai/antigravity-cn/blob/main/AGENTS.md" target="_blank" rel="noopener">查看 AGENTS.md</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="center release-row">
+          <a class="text-link" href="https://github.com/qinxujunai/antigravity-cn/releases/latest" target="_blank" rel="noopener">下载离线发行包 (antigravity-cn-v1.0.0.zip)</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 暗幅段：7 项自动验收门禁 -->
+    <section class="tile tile-dark-slate" id="verify">
+      <div class="container">
+        <div class="center section-head">
+          <h2 class="display-lg">交付前，先过七道门禁。</h2>
+          <p class="lead-dark">内置 <code>verify-live-ui.js</code>，每一次安装和更新都用事实说话，而不是凭感觉。</p>
+        </div>
+
+        <ol class="gate-list">
+          <li><strong>签名与完整性</strong><span>官方 Antigravity.app 与中文启动器双签名校验通过</span></li>
+          <li><strong>原版界面洁净</strong><span>无多余悬浮球、四视角栏或待确认胶囊，左下角切号菜单正常可见</span></li>
+          <li><strong>经典顶栏完整</strong><span>右上角清晰呈现额度、上下文与速度，无「过期 / 未知 / 失败」</span></li>
+          <li><strong>额度与补丁生效</strong><span>运行锁定版本 1.0.65，状态 fresh，过期阈值已提升至 35 分钟</span></li>
+          <li><strong>中文汉化到位</strong><span>汉化运行时已挂载，新建对话、插件与核心菜单全部为简体中文</span></li>
+          <li><strong>十秒零闪烁</strong><span>连续 5 次采样热注入时间戳恒定不变，无重复重注与跳变</span></li>
+          <li><strong>实机截屏复核</strong><span>自动抓取当前窗口 PNG 截图，供人眼或 AI 最终核对排版</span></li>
+        </ol>
+      </div>
+    </section>
+  </main>
+
+  <!-- 宣纸灰页脚 -->
+  <footer class="site-footer">
+    <div class="container">
+      <p class="footer-note">
+        本项目为非官方社区开源工具，遵循 MIT 协议，与 Google 或 Antigravity 官方无隶属关系。
+        核心运行能力基于优秀开源项目
+        <a href="https://github.com/elviscjn-cjn/antigravity-context-viewer" target="_blank" rel="noopener">antigravity-context-viewer</a>
+        与
+        <a href="https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization" target="_blank" rel="noopener">Antigravity-Chinese-Localization</a>。
+      </p>
+      <div class="footer-bottom">
+        <span>Copyright © 2026 qinxujunai</span>
+        <div class="footer-links">
+          <a href="https://github.com/qinxujunai/antigravity-cn" target="_blank" rel="noopener">GitHub 仓库</a>
+          <a href="https://github.com/qinxujunai/antigravity-cn/releases" target="_blank" rel="noopener">版本发行</a>
+          <a href="https://github.com/qinxujunai/antigravity-cn/blob/main/LICENSE" target="_blank" rel="noopener">MIT 协议</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite">已复制到剪贴板</div>
+  <script src="./app.js"></script>
+</body>
+</html>
