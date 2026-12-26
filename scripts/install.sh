@@ -101,7 +101,7 @@ if [ "$(uname -s)" != "Darwin" ]; then
   exit 1
 fi
 if [ ! -d "$OFFICIAL_APP" ]; then
-  echo "ERROR: 未找到 $OFFICIAL_APP，请先安装官方 Antigravity 客户端。" >&2
+  echo "ERROR: 未找到 ${OFFICIAL_APP}，请先安装官方 Antigravity 客户端。" >&2
   exit 1
 fi
 
@@ -268,7 +268,7 @@ cp.updatedAt = new Date().toISOString();
 fs.writeFileSync(planPath, JSON.stringify(cp, null, 2) + '\n', 'utf8');
 " "$METER_STATE_DIR" "$AGY_CONFIG_DIR" "$PRESET" "$ENABLE_CHINESE"
 
-echo "==> 构建原生图标启动器 $LAUNCHER_APP（零改动官方 App）..."
+echo "==> 构建原生图标启动器 ${LAUNCHER_APP}（零改动官方 App）..."
 /bin/mkdir -p "$TMP_DIR/AntigravityCN.app/Contents/MacOS" "$TMP_DIR/AntigravityCN.app/Contents/Resources"
 fetch_or_copy "macos/launch.sh" "$TMP_DIR/AntigravityCN.app/Contents/Resources/launch.sh"
 /bin/chmod +x "$TMP_DIR/AntigravityCN.app/Contents/Resources/launch.sh"
