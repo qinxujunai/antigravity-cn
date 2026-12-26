@@ -13,6 +13,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 
 $ViewerRepo = 'elviscjn-cjn/antigravity-context-viewer'
 $I18nRepo   = 'antigravity-cn-community/Antigravity-Chinese-Localization'

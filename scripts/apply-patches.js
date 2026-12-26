@@ -105,7 +105,8 @@ function applyPatches(targetDir) {
       let fileChanged = false;
       let matchCount = 0;
 
-      const updated = orig.replace(rule.re, (full, prefix, expr, suffix = '') => {
+      const updated = orig.replace(rule.re, (full, prefix, expr, thirdArg) => {
+        const suffix = typeof thirdArg === 'string' ? thirdArg : '';
         matchCount++;
         const ms = parseNumericExprMs(expr);
         if (Number.isFinite(ms) && ms >= MIN_HEALTHY_MS) {
