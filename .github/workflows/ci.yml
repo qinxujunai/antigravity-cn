@@ -1,0 +1,255 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-audit:
+    name: Lint & Privacy Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify manifest parity & JSON syntax
+        run: |
+          diff -q manifest.json docs/manifest.json
+          node -e "JSON.parse(require('fs').readFileSync('manifest.json', 'utf8'));"
+      - name: Shell & JS syntax checks
+        run: |
+          sh -n scripts/install.sh scripts/uninstall.sh scripts/update.sh scripts/sync-i18n.sh scripts/macos/launch.sh
+          node --check scripts/apply-patches.js scripts/merge-i18n.js scripts/verify-live-ui.js scripts/doctor.js docs/app.js
+      - name: Verify PowerShell scripts carry UTF-8 BOM
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys
+          bad = []
+          for p in pathlib.Path('scripts').glob('*.ps1'):
+              b = p.read_bytes()
+              if not b.startswith(b'\xef\xbb\xbf'):
+                  bad.append(str(p))
+          if bad:
+              sys.exit(f"Missing UTF-8 BOM in: {bad}")
+          print("PS1_UTF8_BOM_OK")
+          PY
+      - name: Privacy audit
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+          pats = [
+              r'/Users/(?!runner\b)[a-zA-Z0-9._-]+/',
+              r'gho_[A-Za-z0-9]{16,}',
+              r'ghp_[A-Za-z0-9]{16,}',
+              r'sk-[A-Za-z0-9]{16,}',
+              r'AIza[0-9A-Za-z_-]{35}',
+              r'-----BEGIN [A-Z ]+PRIVATE KEY-----'
+          ]
+          hits = []
+          for root, dirs, files in os.walk('.'):
+              dirs[:] = [d for d in dirs if d not in ('.git', 'dist', 'node_modules')]
+              for fn in files:
+                  if fn.endswith(('.png', '.zip', '.ico')):
+                      continue
+                  fp = os.path.join(root, fn)
+                  txt = open(fp, 'r', encoding='utf-8', errors='ignore').read()
+                  for pat in pats:
+                      if re.search(pat, txt, re.I):
+                          hits.append((fp, pat))
+          if hits:
+              sys.exit(f"SENSITIVE_DATA_FOUND: {hits}")
+          print("PRIVACY_AUDIT_OK")
+          PY
+
+  macos-e2e:
+    name: macOS Install/Uninstall E2E
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare mock Antigravity.app
+        run: |
+          MOCK_APP="$RUNNER_TEMP/Antigravity.app"
+          mkdir -p "$MOCK_APP/Contents/MacOS" "$MOCK_APP/Contents/Resources"
+          cat > "$MOCK_APP/Contents/Info.plist" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleShortVersionString</key><string>2.42.0</string>
+          </dict></plist>
+          EOF
+          printf '#!/bin/sh\nexit 0\n' > "$MOCK_APP/Contents/MacOS/Antigravity"
+          chmod +x "$MOCK_APP/Contents/MacOS/Antigravity"
+      - name: Test A1 install (git path) + doctor + codesign
+        env:
+          AG_CN_OFFICIAL_APP: ${{ runner.temp }}/Antigravity.app
+          AG_CN_LAUNCHER_APP: ${{ runner.temp }}/Antigravity-CN-A1.app
+          AG_CN_VIEWER_DIR: ${{ runner.temp }}/viewer-a1
+          AG_CN_OPS_DIR: ${{ runner.temp }}/ops-a1
+          AG_CN_SKIP_LAUNCHCTL: '1'
+        run: |
+          sh scripts/install.sh --preset a1
+          file "$AG_CN_LAUNCHER_APP/Contents/MacOS/AntigravityCN" | grep -i "Mach-O"
+          codesign --verify --deep --strict "$AG_CN_LAUNCHER_APP"
+          node "$AG_CN_OPS_DIR/doctor.js" --ci-mock --json
+          sh scripts/uninstall.sh
+          test ! -e "$AG_CN_LAUNCHER_APP"
+          test ! -e "$AG_CN_VIEWER_DIR"
+      - name: Test A2 --no-chinese install (no-git tarball fallback) + uninstall
+        env:
+          AG_CN_OFFICIAL_APP: ${{ runner.temp }}/Antigravity.app
+          AG_CN_LAUNCHER_APP: ${{ runner.temp }}/Antigravity-CN-A2.app
+          AG_CN_VIEWER_DIR: ${{ runner.temp }}/viewer-a2
+          AG_CN_OPS_DIR: ${{ runner.temp }}/ops-a2
+          AG_CN_SKIP_LAUNCHCTL: '1'
+          AG_CN_NO_GIT: '1'
+        run: |
+          sh scripts/install.sh --preset a2 --no-chinese
+          node -e "
+            const fs = require('fs'), path = require('path');
+            const m = JSON.parse(fs.readFileSync(path.join(process.env.HOME, 'Library/Application Support/AntigravityContextMeter/modules.json'), 'utf8'));
+            const c = JSON.parse(fs.readFileSync(path.join(process.env.HOME, '.gemini/antigravity/custom_plan_v1.json'), 'utf8'));
+            if (m.modules.chinese.enabled !== false) throw new Error('expected chinese disabled');
+            if (c.uiPreferences.sidebarAccountWidgetEnabled !== false) throw new Error('expected A2 sidebarAccountWidgetEnabled=false');
+            console.log('A2_NO_CHINESE_ASSERT_OK');
+          "
+          node "$AG_CN_OPS_DIR/doctor.js" --ci-mock --json
+          sh scripts/uninstall.sh
+          test ! -e "$AG_CN_LAUNCHER_APP"
+          test ! -e "$AG_CN_VIEWER_DIR"
+
+  windows-e2e:
+    name: Windows PS 5.1 Install/Uninstall E2E
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: PowerShell 5.1 syntax parse check
+        shell: powershell
+        run: |
+          Get-ChildItem scripts -Filter '*.ps1' | ForEach-Object {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$errors) | Out-Null
+            if ($errors -and $errors.Count -gt 0) {
+              throw "PS5.1 parse error in $($_.Name): $($errors | Out-String)"
+            }
+            Write-Host "PS51_PARSE_OK: $($_.Name)"
+          }
+      - name: Run install.ps1 (A1 + no-git ZIP fallback) + doctor + uninstall.ps1
+        shell: powershell
+        env:
+          AG_CN_SKIP_SCHTASKS: '1'
+          AG_CN_NO_GIT: '1'
+        run: |
+          $MockExe = Join-Path $env:RUNNER_TEMP 'Antigravity.exe'
+          Set-Content -Path $MockExe -Value 'mock' -Encoding ASCII
+          $env:AG_CN_OFFICIAL_EXE = $MockExe
+          $env:AG_CN_VIEWER_DIR   = Join-Path $env:RUNNER_TEMP 'viewer-win'
+          $env:AG_CN_OPS_DIR      = Join-Path $env:RUNNER_TEMP 'ops-win'
+          $env:AG_CN_DESKTOP_DIR  = Join-Path $env:RUNNER_TEMP 'desktop-win'
+
+          & .\scripts\install.ps1 -Preset a1
+          if (-not (Test-Path (Join-Path $env:AG_CN_DESKTOP_DIR 'Antigravity 中文版.lnk'))) { throw 'Shortcut missing' }
+          if (-not (Test-Path (Join-Path $env:AG_CN_OPS_DIR 'launch-zh.vbs'))) { throw 'VBS launcher missing' }
+          node (Join-Path $env:AG_CN_OPS_DIR 'doctor.js') --ci-mock --json
+          & .\scripts\uninstall.ps1
+          if (Test-Path $env:AG_CN_VIEWER_DIR) { throw 'Viewer dir not removed' }
+          if (Test-Path (Join-Path $env:AG_CN_DESKTOP_DIR 'Antigravity 中文版.lnk')) { throw 'Shortcut not removed' }
+          Write-Host 'WIN_E2E_OK'
+
+  site-qa:
+    name: Site Playwright QA (Desktop & Mobile)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Playwright Chromium
+        run: |
+          npm init -y >/dev/null 2>&1
+          npm install --no-save playwright >/dev/null 2>&1
+          npx playwright install --with-deps chromium
+      - name: Run dual-viewport QA checks on docs/
+        run: |
+          node - <<'JS'
+          const http = require('http');
+          const fs = require('fs');
+          const path = require('path');
+          const { chromium } = require('playwright');
+
+          const docsDir = path.resolve('docs');
+          const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png' };
+          const server = http.createServer((req, res) => {
+            const clean = (req.url || '/').split('?')[0];
+            const fp = path.join(docsDir, clean === '/' ? 'index.html' : clean);
+            if (!fp.startsWith(docsDir) || !fs.existsSync(fp)) { res.writeHead(404); res.end('not found'); return; }
+            res.writeHead(200, { 'Content-Type': mime[path.extname(fp)] || 'application/octet-stream' });
+            fs.createReadStream(fp).pipe(res);
+          });
+
+          (async () => {
+            await new Promise(r => server.listen(0, '127.0.0.1', r));
+            const url = `http://127.0.0.1:${server.address().port}/`;
+            const browser = await chromium.launch();
+            try {
+              for (const vp of [{ name: 'desktop', width: 1440, height: 900 }, { name: 'mobile', width: 390, height: 844 }]) {
+                const page = await browser.newPage({ viewport: { width: vp.width, height: vp.height } });
+                const errors = [];
+                const badResp = [];
+                page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+                page.on('pageerror', e => errors.push(String(e)));
+                page.on('response', r => { if (r.status() >= 400) badResp.push(`${r.status()} ${r.url()}`); });
+
+                await page.goto(url, { waitUntil: 'networkidle' });
+                const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+                if (overflow) throw new Error(`${vp.name}: horizontal overflow detected`);
+
+                // Interactive assertions
+                await page.click('.demo-tab[data-focus="account"]');
+                const focusAttr = await page.getAttribute('#app-frame', 'data-focus');
+                if (focusAttr !== 'account') throw new Error(`${vp.name}: account focus failed`);
+
+                await page.click('.theme-btn[data-theme="dark"]');
+                const themeAttr = await page.getAttribute('#app-frame', 'data-theme');
+                if (themeAttr !== 'dark') throw new Error(`${vp.name}: dark theme toggle failed`);
+
+                await page.click('[data-method="cli"]');
+                await page.click('[data-preset="a2"]');
+                await page.click('[data-lang="native"]');
+                await page.click('[data-os="mac"]');
+                const cmd = await page.textContent('#command-text');
+                if (!cmd.includes('--preset a2') || !cmd.includes('--no-chinese')) {
+                  throw new Error(`${vp.name}: unexpected mac cmd: ${cmd}`);
+                }
+
+                await page.click('.faq-item:nth-of-type(2) summary');
+                const openState = await page.getAttribute('.faq-item:nth-of-type(2)', 'open');
+                if (openState === null) throw new Error(`${vp.name}: FAQ accordion failed`);
+
+                const manifestMeta = await page.textContent('#meta-viewer');
+                if (!manifestMeta || !manifestMeta.startsWith('v')) throw new Error(`${vp.name}: manifest hydration failed`);
+
+                if (errors.length) throw new Error(`${vp.name}: console/page errors: ${errors.join('; ')}`);
+                if (badResp.length) throw new Error(`${vp.name}: bad responses: ${badResp.join('; ')}`);
+                console.log(`SITE_QA_OK ${vp.name} (${vp.width}x${vp.height})`);
+                await page.close();
+              }
+            } finally {
+              await browser.close();
+              server.close();
+            }
+          })().catch(e => { console.error(e); server.close(); process.exit(1); });
+          JS

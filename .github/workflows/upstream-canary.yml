@@ -1,0 +1,115 @@
+name: Upstream Canary
+
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check-upstream:
+    name: Test Upstream & Open PR
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check upstream viewer & i18n versions
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node - <<'JS'
+          const fs = require('fs');
+          (async () => {
+            const m = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
+            const headers = { 'User-Agent': 'antigravity-cn-canary', 'Accept': 'application/vnd.github+json' };
+            const [relRes, i18nRes] = await Promise.all([
+              fetch('https://api.github.com/repos/elviscjn-cjn/antigravity-context-viewer/releases/latest', { headers }),
+              fetch('https://api.github.com/repos/antigravity-cn-community/Antigravity-Chinese-Localization/commits/master', { headers })
+            ]);
+            if (!relRes.ok) throw new Error('viewer API ' + relRes.status);
+            if (!i18nRes.ok) throw new Error('i18n API ' + i18nRes.status);
+            const rel = await relRes.json();
+            const com = await i18nRes.json();
+            const viewerChanged = rel.tag_name !== m.verifiedViewerTag && !rel.prerelease;
+            const i18nChanged = com.sha !== m.i18n.sha;
+            const out = process.env.GITHUB_OUTPUT;
+            fs.appendFileSync(out, `viewer_tag=${rel.tag_name}\n`);
+            fs.appendFileSync(out, `i18n_sha=${com.sha}\n`);
+            fs.appendFileSync(out, `viewer_changed=${viewerChanged}\n`);
+            fs.appendFileSync(out, `i18n_changed=${i18nChanged}\n`);
+            fs.appendFileSync(out, `any_changed=${viewerChanged || i18nChanged}\n`);
+            console.log({ currentViewer: m.verifiedViewerTag, latestViewer: rel.tag_name, viewerChanged, i18nChanged });
+          })();
+          JS
+      - name: Run patch, switch audit & core tests on candidate
+        if: steps.check.outputs.any_changed == 'true'
+        id: verify
+        run: |
+          TAG="${{ steps.check.outputs.viewer_tag }}"
+          SHA="${{ steps.check.outputs.i18n_sha }}"
+          git clone --depth 1 --branch "$TAG" https://github.com/elviscjn-cjn/antigravity-context-viewer.git /tmp/candidate
+          rm -rf /tmp/candidate/.git
+
+          curl -fsSL "https://raw.githubusercontent.com/antigravity-cn-community/Antigravity-Chinese-Localization/${SHA}/src/dictionary.js" -o /tmp/dict.js
+          MERGE_LOG=$(node scripts/merge-i18n.js /tmp/dict.js /tmp/candidate/i18n/zh-CN.json)
+          echo "$MERGE_LOG"
+          EXACT_COUNT=$(node -e "console.log(Object.keys(JSON.parse(require('fs').readFileSync('/tmp/candidate/i18n/zh-CN.json','utf8')).exact).length)")
+          echo "exact_count=$EXACT_COUNT" >> "$GITHUB_OUTPUT"
+
+          node scripts/apply-patches.js /tmp/candidate --audit-switches
+
+          cd /tmp/candidate
+          node --test tests/autostart.test.js tests/meter-macos-watch.test.js tests/meter-cdp-runtime-i18n.test.js
+      - name: Update manifest & open Pull Request
+        if: steps.check.outputs.any_changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.check.outputs.viewer_tag }}"
+          SHA="${{ steps.check.outputs.i18n_sha }}"
+          EXACT="${{ steps.verify.outputs.exact_count }}"
+          BRANCH="canary/upstream-${TAG}-${SHA:0:7}"
+
+          if git ls-remote --heads origin "$BRANCH" | grep -q "$BRANCH"; then
+            echo "PR branch $BRANCH already exists; skipping."
+            exit 0
+          fi
+
+          node - <<JS
+          const fs = require('fs');
+          const m = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
+          m.verifiedViewerTag = '${TAG}';
+          m.verifiedViewerVersion = '${TAG}'.replace(/^v/, '');
+          m.i18n.sha = '${SHA}';
+          m.i18n.exactCount = Number('${EXACT}');
+          m.updatedAt = new Date().toISOString();
+          const out = JSON.stringify(m, null, 2) + '\n';
+          fs.writeFileSync('manifest.json', out);
+          fs.writeFileSync('docs/manifest.json', out);
+          JS
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -b "$BRANCH"
+          git add manifest.json docs/manifest.json
+          git commit -m "chore(canary): bump verified baseline to ${TAG} (i18n ${SHA:0:8})"
+          git push -u origin "$BRANCH"
+
+          gh pr create \
+            --base main \
+            --head "$BRANCH" \
+            --title "上游哨兵：已验证可升级至 ${TAG}" \
+            --body "### 自动验证通过报告
+- 上游主程序版本：\`${TAG}\`
+- 汉化词库提交：\`${SHA:0:8}\`（合并后 \`${EXACT}\` 条）
+- 语义化 35 分钟过期阈值补丁：**通过**
+- A1/A2 核心 UI 开关审计：**通过**
+- 上游核心单测（\`autostart\` / \`meter-macos-watch\` / \`meter-cdp-runtime-i18n\`）：**全部通过**
+
+请人工审阅后点击 **Merge** 合入主分支（合入前不会影响任何现有用户）。"

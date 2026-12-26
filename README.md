@@ -1,9 +1,14 @@
 # Antigravity 中文版 (`antigravity-cn`)
 
+[![CI](https://github.com/qinxujunai/antigravity-cn/actions/workflows/ci.yml/badge.svg)](https://github.com/qinxujunai/antigravity-cn/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/qinxujunai/antigravity-cn?color=0066cc)](https://github.com/qinxujunai/antigravity-cn/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-black.svg)](LICENSE)
+
 > 零改盘、保留官方签名、克制贴合原版的 **Google Antigravity** 中文启动器与自动化部署套件（macOS / Windows）。
 
 - **官方网站**：<https://qinxujunai.github.io/antigravity-cn/>
 - **发行下载**：<https://github.com/qinxujunai/antigravity-cn/releases/latest>
+- **单一真相源**：[manifest.json](manifest.json)（每日云端上游哨兵自动验证并提 PR）
 
 ---
 
@@ -11,67 +16,76 @@
 
 ### 方式一：复制一句话交给你的 AI（最省心 · 强烈推荐）
 
-直接把下面这句话发给你电脑里的 **Antigravity / Claude Code / Cursor / Codex**：
+把下面这句话发给你电脑里的 **Antigravity / Claude Code / Cursor / Codex**：
 
 ```text
-请读取 https://github.com/qinxujunai/antigravity-cn 的 AGENTS.md 和 README.md，帮我在当前电脑上按标准流程免改盘安装「Antigravity 中文版」（保留官方客户端签名，应用 A1 克制预设和 35 分钟过期阈值补丁），安装完成后跑完 7 项自动验收并给我结果。
+请读取 https://github.com/qinxujunai/antigravity-cn 的 AGENTS.md 和 README.md，帮我在当前电脑上按标准流程免改盘安装「Antigravity 中文版」（保留官方客户端签名，预设 A1 经典顶栏+左下角切号，启用 35 分钟过期阈值补丁），安装完成后跑完 doctor.js 和 7 项自动验收并给我结果。
 ```
 
-> 为什么推荐这种方式？AI 会自动识别你的系统与 Node 路径、在本地现场编译签名启动器（避开 macOS Gatekeeper “已损坏”拦截），并自动跑完 7 项验收自检。
+### 方式二：一行命令或下载离线包
 
-### 方式二：一行命令或下载压缩包
-
-#### macOS（Apple Silicon / Intel）
+#### macOS（Apple Silicon / Intel，支持无 `git` 自动回退）
 
 ```sh
+# 默认：A1（经典顶栏 + 左下角切号）+ 完整中文
 curl -fsSL https://raw.githubusercontent.com/qinxujunai/antigravity-cn/main/scripts/install.sh | sh
+
+# 可选参数：A2（100% 纯净原版左下角设置）/ 关闭汉化（适配未来官方原生中文）
+curl -fsSL https://raw.githubusercontent.com/qinxujunai/antigravity-cn/main/scripts/install.sh | sh -s -- --preset a2 --no-chinese
 ```
 
-#### Windows（PowerShell）
+#### Windows（PowerShell，无黑框启动 + UTF-8 BOM）
 
 ```powershell
+# 默认：A1 + 完整中文
 irm https://raw.githubusercontent.com/qinxujunai/antigravity-cn/main/scripts/install.ps1 | iex
+
+# 离线包或自定义参数
+.\scripts\install.ps1 -Preset a2 -NoChinese
 ```
 
-也可以前往 [Releases 页面](https://github.com/qinxujunai/antigravity-cn/releases/latest) 下载 `antigravity-cn-v1.0.0.zip`，解压后按需运行 `scripts/install.sh` 或 `scripts/install.ps1`。
+也可以前往 [Releases 页面](https://github.com/qinxujunai/antigravity-cn/releases/latest) 下载 `antigravity-cn-v1.1.0.zip`。
 
-**前置要求**：已安装官方 Antigravity 客户端、`Node.js >= 22.4.0`、`git`（macOS 可选 `clang` 以编译原生二进制启动器）。
-
----
-
-## 核心设计原则
-
-- **零改盘保留官方签名**：绝不修改 `Antigravity.app` 或 `app.asar`，通过本地回环 CDP 动态注入中文词库与状态看板。
-- **三态智能启动器**：
-  - 未启动 → 自动以中文模式（带调试端口）拉起；
-  - 已在中文模式运行 → 仅置前聚焦窗口，绝不重复重启；
-  - 已在原版英文模式运行 → 优雅切换至中文模式（Windows 带原生确认弹窗）。
-- **A1 原版克制预设**：只保留右上角清爽经典顶栏（额度、上下文、速度、Token、CLI）和左下角一键切号菜单；默认关闭四视角横条、标题旁「待确认」胶囊、悬浮圆球、搜索框旁三态主题开关与备用账号直连查询。
-- **独家 35 分钟过期阈值补丁**：自动修复上游 `v1.0.x` 将刷新周期改为 15/30 分钟却仍保留 3 分钟过期阈值导致长期误报「过期」的问题。
-- **防休眠自动同步词库**：macOS 使用 `StartCalendarInterval`（每日 12:00，休眠错过唤醒自动补跑）+ 客户端版本变化即时检测 + 20 小时节流 + 双日志 1MB 轮转。
-- **7 项自动验收门禁**：内置 `verify-live-ui.js`，自动核查签名、界面洁净度、顶栏完整度、额度新鲜度与补丁、中文生效、10 秒零闪烁与实机截屏。
+**前置要求**：已安装官方 Antigravity 客户端与 `Node.js >= 22.4.0`（未安装 `git` 时会自动改用压缩包直下）。
 
 ---
 
-## 一键卸载
+## 常用运维命令
 
 ```sh
-# macOS
-curl -fsSL https://raw.githubusercontent.com/qinxujunai/antigravity-cn/main/scripts/uninstall.sh | sh
+# macOS 一键环境诊断（不用开客户端也能查）
+node "$HOME/.local/share/antigravity-zh-ops/doctor.js"
 
-# Windows (PowerShell)
-irm https://raw.githubusercontent.com/qinxujunai/antigravity-cn/main/scripts/uninstall.ps1 | iex
+# macOS 一键平滑升级到 manifest.json 最新验证版本（保留预设）
+sh "$HOME/.local/share/antigravity-zh-ops/update.sh"
+
+# macOS 逃生模式：强制尝试上游最新稳定 Release
+AG_CN_VIEWER_TAG=latest sh "$HOME/.local/share/antigravity-zh-ops/update.sh"
+
+# macOS 7 项自动验收门禁
+node "$HOME/.local/share/antigravity-zh-ops/verify-live-ui.js"
+
+# macOS 一键干净卸载（不碰官方 App）
+curl -fsSL https://raw.githubusercontent.com/qinxujunai/antigravity-cn/main/scripts/uninstall.sh | sh
 ```
 
-卸载脚本不会触碰官方 Antigravity 客户端。
+Windows 对应卸载：`irm https://raw.githubusercontent.com/qinxujunai/antigravity-cn/main/scripts/uninstall.ps1 | iex`
+
+---
+
+## 工程架构亮点
+
+- **活的版本架构**：所有脚本与官网统一读取 `manifest.json`；GitHub Actions 每日运行 **Upstream Canary** 自动拉取上游新版 → 语义补丁 + A1/A2 开关审计 → 核心单测 → 全绿自动创建升级 PR（人工合并才发版）。
+- **零改盘保签名**：绝不修改 `Antigravity.app` / `app.asar`，通过本地回环 CDP 动态注入。
+- **语义化 35 分钟过期阈值补丁**：抗代码格式微调，彻底消除上游 15m/30m 刷新周期与 3m 过期阈值不匹配导致的误报「过期」。
+- **面向未来官方中文的解耦设计**：汉化层与增强层完全解耦，未来官方上线原生中文后只需 `--no-chinese` 即可无缝过渡。
+- **三端免费云端 CI 实测**：每次提交自动在 macOS ARM64、Windows PowerShell 5.1/7 和 Ubuntu（含 Playwright 桌面+手机双视口官网巡检）运行全量端到端测试。
 
 ---
 
 ## 致谢与免责声明
 
-本项目为非官方社区开源工具，遵循 [MIT License](LICENSE)，核心运行能力基于以下优秀开源项目（均采用 MIT 协议）：
+本项目为非官方社区开源工具，遵循 [MIT License](LICENSE)，核心能力基于以下 MIT 开源项目：
 
-- [elviscjn-cjn/antigravity-context-viewer](https://github.com/elviscjn-cjn/antigravity-context-viewer)（锁定稳定基线 `v1.0.65`）
-- [antigravity-cn-community/Antigravity-Chinese-Localization](https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization)（实时汉化词库）
-
-本仓库仅包含原创的跨平台免改盘启动器、自动化部署脚本、最小补丁、验收工具与官网源码，不包含任何第三方闭源或二进制客户端文件。
+- [elviscjn-cjn/antigravity-context-viewer](https://github.com/elviscjn-cjn/antigravity-context-viewer)
+- [antigravity-cn-community/Antigravity-Chinese-Localization](https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization)

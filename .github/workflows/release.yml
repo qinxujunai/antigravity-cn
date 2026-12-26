@@ -1,0 +1,36 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Package & Publish Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build zip & checksums
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          PKG="antigravity-cn-${TAG}"
+          mkdir -p "dist/${PKG}"
+          cp -r README.md AGENTS.md LICENSE manifest.json scripts "dist/${PKG}/"
+          (cd dist && zip -r "${PKG}.zip" "${PKG}" >/dev/null && sha256sum "${PKG}.zip" > checksums.txt)
+          ls -lh dist/"${PKG}.zip" dist/checksums.txt
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "dist/antigravity-cn-${TAG}.zip" "dist/checksums.txt" --clobber
+          else
+            gh release create "$TAG" "dist/antigravity-cn-${TAG}.zip" "dist/checksums.txt" \
+              --title "Antigravity 中文版 ${TAG}" \
+              --generate-notes
+          fi

@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "projectVersion": "1.1.0",
+  "verifiedViewerTag": "v1.0.65",
+  "verifiedViewerVersion": "1.0.65",
+  "quotaStalePatchedMs": 2100000,
+  "i18n": {
+    "repo": "antigravity-cn-community/Antigravity-Chinese-Localization",
+    "sha": "0c7f44e5ba6b180b3977c179acc6c02a7fb95ff6",
+    "exactCount": 8840,
+    "archivedDate": "2026-12-31"
+  },
+  "supportedAppRange": "Antigravity 2.37 – 2.42+",
+  "defaultPreset": "a1",
+  "updatedAt": "2026-12-26T14:00:00Z"
+}

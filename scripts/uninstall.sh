@@ -8,17 +8,20 @@ set -eu
 
 UID_NUM=$(/usr/bin/id -u)
 LAUNCH_AGENTS_DIR="$HOME/Library/LaunchAgents"
-VIEWER_DIR="$HOME/.local/share/antigravity-context-viewer"
-OPS_DIR="$HOME/.local/share/antigravity-zh-ops"
-LAUNCHER_APP="/Applications/Antigravity 中文版.app"
+VIEWER_DIR="${AG_CN_VIEWER_DIR:-$HOME/.local/share/antigravity-context-viewer}"
+OPS_DIR="${AG_CN_OPS_DIR:-$HOME/.local/share/antigravity-zh-ops}"
+LAUNCHER_APP="${AG_CN_LAUNCHER_APP:-/Applications/Antigravity 中文版.app}"
+SKIP_LAUNCHCTL="${AG_CN_SKIP_LAUNCHCTL:-0}"
 
 echo "==> 停止并移除 LaunchAgent 守护..."
 for label in com.elviscjn.antigravity-context-meter com.antigravity-cn.autoupdate; do
-  /bin/launchctl bootout "gui/$UID_NUM/$label" >/dev/null 2>&1 || true
+  if [ "$SKIP_LAUNCHCTL" != "1" ]; then
+    /bin/launchctl bootout "gui/$UID_NUM/$label" >/dev/null 2>&1 || true
+  fi
   /bin/rm -f "$LAUNCH_AGENTS_DIR/${label}.plist"
 done
 
-if [ -f "$VIEWER_DIR/cli.js" ] && command -v node >/dev/null 2>&1; then
+if [ "$SKIP_LAUNCHCTL" != "1" ] && [ -f "$VIEWER_DIR/cli.js" ] && command -v node >/dev/null 2>&1; then
   node "$VIEWER_DIR/cli.js" stop-watch >/dev/null 2>&1 || true
 fi
 

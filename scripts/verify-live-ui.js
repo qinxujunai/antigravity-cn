@@ -3,14 +3,9 @@
 
 /**
  * 跨平台 7 项实时界面与运行状态自动验收门禁（macOS / Windows 通用）
- * 检查项：
- *   1. 官方客户端签名/完整性完好（macOS 双 App codesign；Windows 校验可执行文件与非改盘状态）
- *   2. A1 界面洁净度与左下角切号菜单可见（无四视角、待确认胶囊、悬浮球、三态主题开关）
- *   3. 右上角经典顶栏渲染完整且无「过期 / 数据过期 / 未知 / 失败」
- *   4. 版本 1.0.65、自动刷新开启、额度 fresh 且过期阈值补丁 >= 1800000ms
- *   5. 中文汉化完整生效
- *   6. 10 秒零闪烁稳定性（hotInjectedAt 恒定不变）
- *   7. 自动截屏保存以供肉眼视觉复核
+ *
+ * 用法：
+ *   node verify-live-ui.js [--preset a1|a2] [--no-chinese] [--screenshot <path>]
  */
 
 const fs = require('fs');
@@ -30,25 +25,21 @@ function resolveViewerDir() {
 const VIEWER_DIR = resolveViewerDir();
 const DEFAULT_SHOT = path.join(os.tmpdir(), 'antigravity-cn-verify.png');
 
-const localApiPath = fs.existsSync(path.join(VIEWER_DIR, 'lib', 'local-api.js'))
-  ? path.join(VIEWER_DIR, 'lib', 'local-api.js')
-  : path.join(VIEWER_DIR, 'local-api.js');
-
-if (!fs.existsSync(localApiPath)) {
-  console.error(`ERROR: local-api.js not found under ${VIEWER_DIR}`);
-  process.exit(1);
-}
-const { discoverAntigravityCdp, createCdpClient } = require(localApiPath);
-
 function parseArgs(argv) {
   let screenshotPath = DEFAULT_SHOT;
+  let preset = 'a1';
+  let expectChinese = true;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--screenshot' && argv[i + 1]) {
-      screenshotPath = argv[i + 1];
-      i++;
+      screenshotPath = argv[++i];
+    } else if (argv[i] === '--preset' && argv[i + 1]) {
+      const v = String(argv[++i]).toLowerCase();
+      if (v === 'a1' || v === 'a2') preset = v;
+    } else if (argv[i] === '--no-chinese') {
+      expectChinese = false;
     }
   }
-  return { screenshotPath };
+  return { screenshotPath, preset, expectChinese };
 }
 
 function sleep(ms) {
@@ -127,6 +118,20 @@ async function inspectPageState(cdpClient) {
       };
     }
 
+    // 检查左下角原生「设置 / Settings」按钮（供 A2 预设验证）
+    const nativeSettings = [];
+    for (const el of document.querySelectorAll('button, [role="button"], a')) {
+      if (el.closest('#ag-sidebar-account-host, #ag-classic-topbar-strip-host')) continue;
+      const txt = (el.textContent || '').replace(/\\s+/g, ' ').trim();
+      if (txt === '设置' || txt === 'Settings') {
+        const r = el.getBoundingClientRect();
+        const st = getComputedStyle(el);
+        if (!el.hidden && st.display !== 'none' && st.visibility !== 'hidden' && r.width > 0 && r.height > 0 && r.y > 400 && r.x < 360) {
+          nativeSettings.push({ text: txt, x: Math.round(r.x), y: Math.round(r.y) });
+        }
+      }
+    }
+
     const bodyText = document.body ? document.body.innerText : '';
     const hasNewChatZh = bodyText.includes('新建对话');
     const hasPluginOrSettingsZh = bodyText.includes('插件') || bodyText.includes('设置') || Boolean(accInfo?.visible);
@@ -147,6 +152,7 @@ async function inspectPageState(cdpClient) {
       hasPluginOrSettingsZh,
       forbiddenFound,
       accInfo,
+      nativeSettings,
       profileOpen,
       stripRect: stripRect ? { x: Math.round(stripRect.x), y: Math.round(stripRect.y), w: Math.round(stripRect.width), h: Math.round(stripRect.height) } : null,
       stripUnitsCount: stripUnits.length,
@@ -165,9 +171,18 @@ async function inspectPageState(cdpClient) {
 }
 
 async function main() {
-  const { screenshotPath } = parseArgs(process.argv.slice(2));
-  const checks = {};
+  const { screenshotPath, preset, expectChinese } = parseArgs(process.argv.slice(2));
+  const localApiPath = fs.existsSync(path.join(VIEWER_DIR, 'lib', 'local-api.js'))
+    ? path.join(VIEWER_DIR, 'lib', 'local-api.js')
+    : path.join(VIEWER_DIR, 'local-api.js');
 
+  if (!fs.existsSync(localApiPath)) {
+    console.error(`ERROR: local-api.js not found under ${VIEWER_DIR}`);
+    process.exit(1);
+  }
+  const { discoverAntigravityCdp, createCdpClient } = require(localApiPath);
+
+  const checks = {};
   checks['1_integrity'] = checkIntegrity();
 
   const discovered = await discoverAntigravityCdp({});
@@ -184,17 +199,23 @@ async function main() {
     const deadline = Date.now() + 12000;
     while (
       Date.now() < deadline &&
-      (!snap.version || !snap.hasZhDom || !snap.quota || snap.quota.syncState !== 'fresh' || snap.stripUnitsCount < 3 || !snap.accInfo?.visible)
+      (!snap.version || (expectChinese && !snap.hasZhDom) || !snap.quota || snap.quota.syncState !== 'fresh' || snap.stripUnitsCount < 3)
     ) {
       await sleep(1000);
       snap = await inspectPageState(client);
     }
 
-    checks['2_a1_ui_and_account_menu'] = {
-      pass: snap.forbiddenFound.length === 0 && Boolean(snap.accInfo && snap.accInfo.visible) && snap.topbarUsageStyle === 'classic',
+    const bottomLeftOk = preset === 'a2'
+      ? !snap.accInfo?.visible && snap.nativeSettings.length > 0
+      : Boolean(snap.accInfo && snap.accInfo.visible);
+
+    checks['2_ui_preset_fidelity'] = {
+      pass: snap.forbiddenFound.length === 0 && bottomLeftOk && snap.topbarUsageStyle === 'classic',
+      preset,
       forbiddenFound: snap.forbiddenFound,
       topbarUsageStyle: snap.topbarUsageStyle,
-      sidebarAccountWidget: snap.accInfo
+      sidebarAccountWidget: snap.accInfo,
+      nativeSettings: snap.nativeSettings
     };
 
     const barText = snap.visibleBarText || '';
@@ -222,12 +243,19 @@ async function main() {
       quota: snap.quota
     };
 
-    checks['5_chinese_i18n'] = {
-      pass: Boolean(snap.hasZhDom && snap.hasNewChatZh && snap.hasPluginOrSettingsZh),
-      hasZhDom: snap.hasZhDom,
-      hasNewChatZh: snap.hasNewChatZh,
-      hasPluginOrSettingsZh: snap.hasPluginOrSettingsZh
-    };
+    checks['5_chinese_i18n'] = expectChinese
+      ? {
+          pass: Boolean(snap.hasZhDom && snap.hasNewChatZh && snap.hasPluginOrSettingsZh),
+          expected: true,
+          hasZhDom: snap.hasZhDom,
+          hasNewChatZh: snap.hasNewChatZh,
+          hasPluginOrSettingsZh: snap.hasPluginOrSettingsZh
+        }
+      : {
+          pass: true,
+          expected: false,
+          skipped: true
+        };
 
     const samples = [];
     const baseHotAt = snap.hotInjectedAt;
@@ -235,6 +263,7 @@ async function main() {
       await sleep(2000);
       const s = await inspectPageState(client);
       const t = s.visibleBarText || '';
+      const sBottomOk = preset === 'a2' ? !s.accInfo?.visible : Boolean(s.accInfo?.visible);
       samples.push({
         idx: i + 1,
         hotInjectedAt: s.hotInjectedAt,
@@ -242,7 +271,7 @@ async function main() {
         syncState: s.quota?.syncState || null,
         staleThresholdMs: s.quota?.staleThresholdMs ?? null,
         hasForbiddenBarWord: /(过期|数据过期|未知|失败)/.test(t),
-        accVisible: Boolean(s.accInfo?.visible)
+        bottomLeftOk: sBottomOk
       });
     }
     const stabilityPass =
@@ -252,7 +281,7 @@ async function main() {
           s.hotInjectedAt === baseHotAt &&
           s.stripUnitsCount >= 3 &&
           !s.hasForbiddenBarWord &&
-          s.accVisible &&
+          s.bottomLeftOk &&
           s.syncState === 'fresh' &&
           Number(s.staleThresholdMs || 0) >= 1800000
       );
@@ -271,7 +300,7 @@ async function main() {
     checks['7_screenshot'] = { pass: shotSaved && shotSize > 10000, path: screenshotPath, bytes: shotSize };
 
     const allPass = Object.values(checks).every(c => c.pass === true);
-    console.log(JSON.stringify({ ok: allPass, timestamp: new Date().toISOString(), checks }, null, 2));
+    console.log(JSON.stringify({ ok: allPass, preset, expectChinese, timestamp: new Date().toISOString(), checks }, null, 2));
     if (!allPass) process.exitCode = 1;
   } finally {
     client.close();
