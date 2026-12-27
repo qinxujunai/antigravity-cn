@@ -58,6 +58,25 @@ jobs:
             const viewerChanged = rel.tag_name !== m.verifiedViewerTag && !rel.prerelease;
             const i18nChanged = com.sha !== m.i18n.sha;
             const out = process.env.GITHUB_OUTPUT;
+            // This exact upstream commit fails before our patches. Do not propose it or
+            // repeat the full suite daily. Every other commit takes the usual test path.
+            if (rel.tag_name === 'v1.1.98') {
+              const repo = 'elviscjn-cjn/antigravity-context-viewer';
+              const rev = await fetch('https://api.github.com/repos/' + repo + '/commits/' + rel.tag_name, {headers});
+              if (!rev.ok) throw new Error('viewer commit API ' + rev.status);
+              const {sha} = await rev.json();
+              if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('Missing viewer commit');
+              if (sha === 'bda2c9ff544ccf74fd4fc9f13a1daf3ab479132b') {
+                const note = 'v1.1.98 暂不升级。原版单测要求 21 种通知语言，程序实际提供 32 种。';
+                const blob = 'https://github.com/' + repo + '/blob/' + sha;
+                console.warn('::warning::' + note);
+                fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, note +
+                  ' [上游测试](' + blob + '/tests/meter-macos-watch.test.js#L1932)' +
+                  ' · [上游实现](' + blob + '/lib/host-guard.js#L73-L77)\n');
+                fs.appendFileSync(out, 'blocked=true\n');
+                return;
+              }
+            }
             fs.appendFileSync(out, `viewer_tag=${rel.tag_name}\n`);
             fs.appendFileSync(out, `i18n_sha=${com.sha}\n`);
             fs.appendFileSync(out, `viewer_changed=${viewerChanged}\n`);
