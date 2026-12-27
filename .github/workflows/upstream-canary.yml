@@ -23,6 +23,7 @@ jobs:
     timeout-minutes: 12
     outputs:
       changed: ${{ steps.check.outputs.any_changed }}
+      verified: ${{ steps.verify.outputs.verified }}
       viewer: ${{ steps.check.outputs.viewer_tag }}
       language: ${{ steps.check.outputs.i18n_sha }}
       exact: ${{ steps.verify.outputs.exact_count }}
@@ -58,25 +59,6 @@ jobs:
             const viewerChanged = rel.tag_name !== m.verifiedViewerTag && !rel.prerelease;
             const i18nChanged = com.sha !== m.i18n.sha;
             const out = process.env.GITHUB_OUTPUT;
-            // This exact upstream commit fails before our patches. Do not propose it or
-            // repeat the full suite daily. Every other commit takes the usual test path.
-            if (rel.tag_name === 'v1.1.98') {
-              const repo = 'elviscjn-cjn/antigravity-context-viewer';
-              const rev = await fetch('https://api.github.com/repos/' + repo + '/commits/' + rel.tag_name, {headers});
-              if (!rev.ok) throw new Error('viewer commit API ' + rev.status);
-              const {sha} = await rev.json();
-              if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('Missing viewer commit');
-              if (sha === 'bda2c9ff544ccf74fd4fc9f13a1daf3ab479132b') {
-                const note = 'v1.1.98 暂不升级。原版单测要求 21 种通知语言，程序实际提供 32 种。';
-                const blob = 'https://github.com/' + repo + '/blob/' + sha;
-                console.warn('::warning::' + note);
-                fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, note +
-                  ' [上游测试](' + blob + '/tests/meter-macos-watch.test.js#L1932)' +
-                  ' · [上游实现](' + blob + '/lib/host-guard.js#L73-L77)\n');
-                fs.appendFileSync(out, 'blocked=true\n');
-                return;
-              }
-            }
             fs.appendFileSync(out, `viewer_tag=${rel.tag_name}\n`);
             fs.appendFileSync(out, `i18n_sha=${com.sha}\n`);
             fs.appendFileSync(out, `viewer_changed=${viewerChanged}\n`);
@@ -92,26 +74,73 @@ jobs:
           TAG: ${{ steps.check.outputs.viewer_tag }}
           SHA: ${{ steps.check.outputs.i18n_sha }}
         run: |
-          set -euo pipefail
-          git clone --depth 1 --branch "$TAG" https://github.com/elviscjn-cjn/antigravity-context-viewer.git /tmp/candidate
-          rm -rf /tmp/candidate/.git
+          set -uo pipefail
+          echo "verified=false" >> "$GITHUB_OUTPUT"
 
-          curl --retry 2 --max-time 40 -fsSL "https://raw.githubusercontent.com/antigravity-cn-community/Antigravity-Chinese-Localization/${SHA}/src/dictionary.js" -o /tmp/dict.js
-          MERGE_LOG=$(node scripts/merge-i18n.js /tmp/dict.js /tmp/candidate/i18n/zh-CN.json)
-          echo "$MERGE_LOG"
-          EXACT_COUNT=$(node -e "console.log(Object.keys(JSON.parse(require('fs').readFileSync('/tmp/candidate/i18n/zh-CN.json','utf8')).exact).length)")
+          report_blocked() {
+            local gate="$1"
+            local log_file="$2"
+            local msg="上游候选 ${TAG} 未通过门禁（${gate}），已自动熔断拦截，暂不发起升级 PR"
+            echo "::warning::${msg}"
+            {
+              echo "### 上游哨兵已自动熔断"
+              echo "- 候选主程序：\`${TAG}\`"
+              echo "- 候选词库：\`${SHA:0:8}\`"
+              echo "- 失败门禁：**${gate}**"
+              echo "- 处理动作：已拦截本次升级，不发起 PR，等待上游后续版本自动复测。"
+              echo ""
+              echo "#### 关键日志（末尾 40 行）"
+              echo '```text'
+              tail -n 40 "$log_file" 2>/dev/null || echo "(无日志输出)"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          }
+
+          # 门禁 1：拉取候选版本与合并词库
+          MERGE_LOG_FILE="$RUNNER_TEMP/merge-check.log"
+          : > "$MERGE_LOG_FILE"
+          if ! {
+            rm -rf /tmp/candidate /tmp/dict.js
+            git clone --depth 1 --branch "$TAG" https://github.com/elviscjn-cjn/antigravity-context-viewer.git /tmp/candidate &&
+            rm -rf /tmp/candidate/.git &&
+            curl --retry 2 --max-time 40 -fsSL "https://raw.githubusercontent.com/antigravity-cn-community/Antigravity-Chinese-Localization/${SHA}/src/dictionary.js" -o /tmp/dict.js &&
+            node scripts/merge-i18n.js /tmp/dict.js /tmp/candidate/i18n/zh-CN.json
+          } >"$MERGE_LOG_FILE" 2>&1; then
+            cat "$MERGE_LOG_FILE"
+            report_blocked "拉取与词库合并" "$MERGE_LOG_FILE"
+          fi
+          cat "$MERGE_LOG_FILE"
+
+          if ! EXACT_COUNT=$(node -e "console.log(Object.keys(JSON.parse(require('fs').readFileSync('/tmp/candidate/i18n/zh-CN.json','utf8')).exact).length)"); then
+            report_blocked "词库数量校验" "$MERGE_LOG_FILE"
+          fi
           echo "exact_count=$EXACT_COUNT" >> "$GITHUB_OUTPUT"
 
-          node scripts/apply-patches.js /tmp/candidate --audit-switches | tee "$RUNNER_TEMP/patch-check.log"
-          grep -Eq '^PATCH_COMPLETE .*checked=[1-9][0-9]*$' "$RUNNER_TEMP/patch-check.log"
+          # 门禁 2：语义补丁与 A1/A2 关键开关审计
+          PATCH_LOG_FILE="$RUNNER_TEMP/patch-check.log"
+          if ! node scripts/apply-patches.js /tmp/candidate --audit-switches >"$PATCH_LOG_FILE" 2>&1 ||
+             ! grep -Eq '^PATCH_COMPLETE .*checked=[1-9][0-9]*$' "$PATCH_LOG_FILE" ||
+             ! grep -Eq '^SWITCH_AUDIT_OK ' "$PATCH_LOG_FILE"; then
+            cat "$PATCH_LOG_FILE"
+            report_blocked "35 分钟补丁与开关审计" "$PATCH_LOG_FILE"
+          fi
+          cat "$PATCH_LOG_FILE"
 
-          cd /tmp/candidate
-          node --test tests/autostart.test.js tests/meter-macos-watch.test.js tests/meter-cdp-runtime-i18n.test.js
+          # 门禁 3：上游三组核心单测
+          TEST_LOG_FILE="$RUNNER_TEMP/upstream-tests.log"
+          if ! (cd /tmp/candidate && node --test tests/autostart.test.js tests/meter-macos-watch.test.js tests/meter-cdp-runtime-i18n.test.js) >"$TEST_LOG_FILE" 2>&1; then
+            cat "$TEST_LOG_FILE"
+            report_blocked "上游核心单测" "$TEST_LOG_FILE"
+          fi
+          cat "$TEST_LOG_FILE"
+
+          echo "verified=true" >> "$GITHUB_OUTPUT"
 
   propose:
     # Do not run upstream code in a job with write access.
     needs: check-upstream
-    if: needs.check-upstream.outputs.changed == 'true' && (github.event_name == 'schedule' || !inputs.check_only)
+    if: needs.check-upstream.outputs.changed == 'true' && needs.check-upstream.outputs.verified == 'true' && (github.event_name == 'schedule' || !inputs.check_only)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
