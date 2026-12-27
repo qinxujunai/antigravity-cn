@@ -4,17 +4,33 @@ on:
   schedule:
     - cron: '0 4 * * *'
   workflow_dispatch:
+    inputs:
+      check_only:
+        description: 'Verify without creating an upgrade branch or pull request'
+        type: boolean
+        default: true
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+
+concurrency:
+  group: upstream-canary
+  cancel-in-progress: false
 
 jobs:
   check-upstream:
-    name: Test Upstream & Open PR
+    name: Verify upstream
+    timeout-minutes: 12
+    outputs:
+      changed: ${{ steps.check.outputs.any_changed }}
+      viewer: ${{ steps.check.outputs.viewer_tag }}
+      language: ${{ steps.check.outputs.i18n_sha }}
+      exact: ${{ steps.verify.outputs.exact_count }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -28,6 +44,7 @@ jobs:
           (async () => {
             const m = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
             const headers = { 'User-Agent': 'antigravity-cn-canary', 'Accept': 'application/vnd.github+json' };
+            headers.Authorization = 'Bearer ' + process.env.GH_TOKEN;
             const [relRes, i18nRes] = await Promise.all([
               fetch('https://api.github.com/repos/elviscjn-cjn/antigravity-context-viewer/releases/latest', { headers }),
               fetch('https://api.github.com/repos/antigravity-cn-community/Antigravity-Chinese-Localization/commits/master', { headers })
@@ -36,6 +53,8 @@ jobs:
             if (!i18nRes.ok) throw new Error('i18n API ' + i18nRes.status);
             const rel = await relRes.json();
             const com = await i18nRes.json();
+            if (!/^v\d+\.\d+\.\d+$/.test(rel.tag_name) || !/^[a-f0-9]{40}$/.test(com.sha) || rel.prerelease)
+              throw new Error('Unexpected upstream release or dictionary revision');
             const viewerChanged = rel.tag_name !== m.verifiedViewerTag && !rel.prerelease;
             const i18nChanged = com.sha !== m.i18n.sha;
             const out = process.env.GITHUB_OUTPUT;
@@ -50,66 +69,89 @@ jobs:
       - name: Run patch, switch audit & core tests on candidate
         if: steps.check.outputs.any_changed == 'true'
         id: verify
+        env:
+          TAG: ${{ steps.check.outputs.viewer_tag }}
+          SHA: ${{ steps.check.outputs.i18n_sha }}
         run: |
-          TAG="${{ steps.check.outputs.viewer_tag }}"
-          SHA="${{ steps.check.outputs.i18n_sha }}"
+          set -euo pipefail
           git clone --depth 1 --branch "$TAG" https://github.com/elviscjn-cjn/antigravity-context-viewer.git /tmp/candidate
           rm -rf /tmp/candidate/.git
 
-          curl -fsSL "https://raw.githubusercontent.com/antigravity-cn-community/Antigravity-Chinese-Localization/${SHA}/src/dictionary.js" -o /tmp/dict.js
+          curl --retry 2 --max-time 40 -fsSL "https://raw.githubusercontent.com/antigravity-cn-community/Antigravity-Chinese-Localization/${SHA}/src/dictionary.js" -o /tmp/dict.js
           MERGE_LOG=$(node scripts/merge-i18n.js /tmp/dict.js /tmp/candidate/i18n/zh-CN.json)
           echo "$MERGE_LOG"
           EXACT_COUNT=$(node -e "console.log(Object.keys(JSON.parse(require('fs').readFileSync('/tmp/candidate/i18n/zh-CN.json','utf8')).exact).length)")
           echo "exact_count=$EXACT_COUNT" >> "$GITHUB_OUTPUT"
 
-          node scripts/apply-patches.js /tmp/candidate --audit-switches
+          node scripts/apply-patches.js /tmp/candidate --audit-switches | tee "$RUNNER_TEMP/patch-check.log"
+          grep -Eq '^PATCH_COMPLETE .*checked=[1-9][0-9]*$' "$RUNNER_TEMP/patch-check.log"
 
           cd /tmp/candidate
           node --test tests/autostart.test.js tests/meter-macos-watch.test.js tests/meter-cdp-runtime-i18n.test.js
-      - name: Update manifest & open Pull Request
-        if: steps.check.outputs.any_changed == 'true'
+
+  propose:
+    # Do not run upstream code in a job with write access.
+    needs: check-upstream
+    if: needs.check-upstream.outputs.changed == 'true' && (github.event_name == 'schedule' || !inputs.check_only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update manifest and propose the verified candidate
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check-upstream.outputs.viewer }}
+          SHA: ${{ needs.check-upstream.outputs.language }}
+          EXACT: ${{ needs.check-upstream.outputs.exact }}
         run: |
-          TAG="${{ steps.check.outputs.viewer_tag }}"
-          SHA="${{ steps.check.outputs.i18n_sha }}"
-          EXACT="${{ steps.verify.outputs.exact_count }}"
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$SHA" =~ ^[0-9a-f]{40}$ && "$EXACT" =~ ^[1-9][0-9]*$ ]]
           BRANCH="canary/upstream-${TAG}-${SHA:0:7}"
 
-          if git ls-remote --heads origin "$BRANCH" | grep -q "$BRANCH"; then
+          if git ls-remote --heads origin "refs/heads/$BRANCH" | grep -q .; then
             echo "PR branch $BRANCH already exists; skipping."
             exit 0
           fi
 
-          node - <<JS
+          node - <<'JS'
           const fs = require('fs');
           const m = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
-          m.verifiedViewerTag = '${TAG}';
-          m.verifiedViewerVersion = '${TAG}'.replace(/^v/, '');
-          m.i18n.sha = '${SHA}';
-          m.i18n.exactCount = Number('${EXACT}');
+          m.verifiedViewerTag = process.env.TAG;
+          m.verifiedViewerVersion = process.env.TAG.replace(/^v/, '');
+          m.i18n.sha = process.env.SHA;
+          m.i18n.exactCount = Number(process.env.EXACT);
           m.updatedAt = new Date().toISOString();
           const out = JSON.stringify(m, null, 2) + '\n';
           fs.writeFileSync('manifest.json', out);
           fs.writeFileSync('docs/manifest.json', out);
           JS
 
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git config user.name 'qinxujunai'
+          git config user.email '266454737+qinxujunai@users.noreply.github.com'
           git checkout -b "$BRANCH"
           git add manifest.json docs/manifest.json
           git commit -m "chore(canary): bump verified baseline to ${TAG} (i18n ${SHA:0:8})"
           git push -u origin "$BRANCH"
 
-          gh pr create \
-            --base main \
-            --head "$BRANCH" \
-            --title "上游哨兵：已验证可升级至 ${TAG}" \
-            --body "### 自动验证通过报告
-- 上游主程序版本：\`${TAG}\`
-- 汉化词库提交：\`${SHA:0:8}\`（合并后 \`${EXACT}\` 条）
-- 语义化 35 分钟过期阈值补丁：**通过**
-- A1/A2 核心 UI 开关审计：**通过**
-- 上游核心单测（\`autostart\` / \`meter-macos-watch\` / \`meter-cdp-runtime-i18n\`）：**全部通过**
+          cat > "$RUNNER_TEMP/report.md" <<EOF
+          ### 上游候选 ${TAG}
+          - 词库版本 ${SHA:0:8}，合并后 ${EXACT} 条
+          - 已校验过期阈值补丁、A1/A2 核心开关与上游三组单测
+          - [验证记录](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})
 
-请人工审阅后点击 **Merge** 合入主分支（合入前不会影响任何现有用户）。"
+          此分支只更新候选清单，尚未替换正式版。
+          EOF
+          if ! gh pr create --base main --head "$BRANCH" \
+            --title "上游候选 ${TAG} 与词库 ${SHA:0:8}" \
+            --body-file "$RUNNER_TEMP/report.md" 2>"$RUNNER_TEMP/pr.log"; then
+            cat "$RUNNER_TEMP/pr.log" >&2
+            if grep -Fq "GitHub Actions is not permitted to create or approve pull requests" "$RUNNER_TEMP/pr.log"; then
+              echo "::warning::Repository policy prevents PR creation. The verified branch was saved."
+              echo "[Review the candidate]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$BRANCH)" >> "$GITHUB_STEP_SUMMARY"
+            else
+              exit 1
+            fi
+          fi

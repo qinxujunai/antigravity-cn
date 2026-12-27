@@ -24,10 +24,12 @@ jobs:
         run: |
           diff -q manifest.json docs/manifest.json
           node -e "JSON.parse(require('fs').readFileSync('manifest.json', 'utf8'));"
+      - name: Validate workflow YAML
+        run: ruby -ryaml -e 'ARGV.each { |file| YAML.parse_file(file) }' .github/workflows/*.yml
       - name: Shell & JS syntax checks
         run: |
-          sh -n scripts/install.sh scripts/uninstall.sh scripts/update.sh scripts/sync-i18n.sh scripts/macos/launch.sh
-          node --check scripts/apply-patches.js scripts/merge-i18n.js scripts/verify-live-ui.js scripts/doctor.js docs/app.js
+          for file in scripts/*.sh scripts/macos/*.sh; do sh -n "$file"; done
+          for file in scripts/*.js docs/app.js; do node --check "$file"; done
       - name: Verify PowerShell scripts carry UTF-8 BOM
         run: |
           python3 - <<'PY'
